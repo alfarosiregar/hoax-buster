@@ -6,7 +6,7 @@ import { auth, db } from '../config/firebase';
 export interface HistoryItem {
   id: string;
   title: string;
-  status: 'hoax' | 'fact' | 'partial';
+  status: 'hoax' | 'fact' | 'partial' | 'unverified';
   date: string;
   time?: string;
   confidence: number;
@@ -14,7 +14,7 @@ export interface HistoryItem {
   summary?: string;
   referenceUrl?: string;
   referenceTitle?: string;
-  references?: { url: string; title: string; source_api?: string }[];
+  references?: { url: string; title: string; source_api?: string; passage?: string }[];
   originalText?: string;
   source?: 'komdigi' | 'user' | 'ai';
 }

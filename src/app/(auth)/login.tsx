@@ -15,6 +15,7 @@ import {
   Modal,
   Image,
 } from 'react-native';
+import type { TextInputInstance } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, Link } from 'expo-router';
@@ -33,7 +34,7 @@ interface AnimatedInputProps extends TextInputProps {
   isPassword?: boolean;
 }
 
-const AnimatedInput = React.forwardRef<TextInput, AnimatedInputProps>(
+const AnimatedInput = React.forwardRef<TextInputInstance, AnimatedInputProps>(
   ({ label, iconName, isPassword, ...props }, ref) => {
     const theme = useTheme();
     const [isFocused, setIsFocused] = useState(false);
@@ -139,7 +140,7 @@ export default function LoginScreen() {
   const [isSendingReset, setIsSendingReset] = useState(false);
   const [forgotSuccessVisible, setForgotSuccessVisible] = useState(false);
 
-  const passwordRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInputInstance>(null);
 
   const showError = (message: string) => {
     setErrorMessage(message);
@@ -150,7 +151,7 @@ export default function LoginScreen() {
     if (!username.trim() || !password.trim()) return;
     setIsLoading(true);
     try {
-      // Ambil semua data users untuk dicari manual (menghindari error .indexOn)
+      // Ambil semua user agar tidak butuh .indexOn
       const usersRef = ref(db, 'users');
       const snapshot = await get(usersRef);
       
@@ -175,8 +176,7 @@ export default function LoginScreen() {
 
       await signInWithEmailAndPassword(auth, userEmail, password);
       
-      // Workaround for RN Android bug: FLAG_SECURE bleeds to other screens
-      // if unmounted while secureTextEntry is true. We unmount the password field first.
+      // Bug Android: lepas field password (FLAG_SECURE) sebelum pindah layar.
       setIsNavigating(true);
       setTimeout(() => {
         router.replace('/(tabs)');

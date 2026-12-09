@@ -9,7 +9,7 @@ import { useTheme } from '@/context/ThemeContext';
 import FadeInView from '@/components/FadeInView';
 import NewsImage from '@/components/NewsImage';
 import { useAuth } from '@/context/AuthContext';
-import Swipeable from 'react-native-gesture-handler/Swipeable';
+import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 
 const CATEGORIES = [
   { id: '1', name: 'Kesehatan', icon: 'medkit-outline', color: '#10B981' },
@@ -208,7 +208,7 @@ export default function HomeScreen() {
     try {
       let articles: NewsArticle[] = [];
 
-      // 1. Coba ambil melalui server Backend Python jika sedang berjalan
+      // 1. Lewat backend Python
       try {
         const API_URL = API_BASE_URL;
 
@@ -226,10 +226,10 @@ export default function HomeScreen() {
           }
         }
       } catch (backendErr) {
-        // Lanjut ke fallback langsung jika server backend lokal tidak aktif / APK standalone
+        // Backend tidak tersedia: lanjut ke sumber berikutnya
       }
 
-      // 2. Fallback Langsung ke Google Fact Check Tools API
+      // 2. Langsung ke Google Fact Check
       if (articles.length === 0) {
         const factCheckKey = process.env.EXPO_PUBLIC_GOOGLE_FACT_CHECK_API_KEY;
         if (factCheckKey) {
@@ -271,7 +271,7 @@ export default function HomeScreen() {
         }
       }
 
-      // 3. Fallback ke GNews / NewsData dengan kata kunci "hoaks" atau "cek fakta"
+      // 3. GNews/NewsData sebagai cadangan
       if (articles.length === 0) {
         const gnewsKey = process.env.EXPO_PUBLIC_GNEWS_API_KEY;
         const newsDataKey = process.env.EXPO_PUBLIC_NEWSDATA_API_KEY;
@@ -324,7 +324,7 @@ export default function HomeScreen() {
         }
       }
 
-      // 4. Fallback Kurasi Komdigi / MAFINDO jika semua kuota API habis atau offline
+      // 4. Kurasi statis bila semua sumber gagal
       if (articles.length === 0) {
         articles = [
           {

@@ -116,9 +116,7 @@ export default function ProfileScreen() {
     if (!user || !base64String) return;
     setIsUploading(true);
     try {
-      // Bypassing Firebase Storage completely to avoid 'storage/unknown' 
-      // and 'ArrayBuffer' errors in React Native.
-      // We save the image directly as a base64 Data URI in the Realtime Database.
+      // Simpan foto sebagai data URI; Firebase Storage tidak dipakai di RN.
       const photoURL = `data:image/jpeg;base64,${base64String}`;
       
       await updateProfileData({ photoURL });

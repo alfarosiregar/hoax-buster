@@ -72,13 +72,13 @@ export default function DetectScreen() {
 
     for (let i = 0; i < steps.length; i++) {
       setAnalysisStep(steps[i]);
-      // Small artificial delay for UI transition if the API is too fast
+      // Jeda kecil agar transisi tahap terlihat
       await new Promise((resolve) => setTimeout(resolve, 800));
     }
 
+    const API_URL = API_BASE_URL;
+
     try {
-      const API_URL = API_BASE_URL;
-      
       const response = await fetch(`${API_URL}/analyze`, {
         method: 'POST',
         headers: {
@@ -92,7 +92,17 @@ export default function DetectScreen() {
       }
 
       const result = await response.json();
-      
+
+      // Pasangkan potongan bukti dari server ke referensi yang ditampilkan
+      const citationPassages: Record<string, string> = {};
+      if (Array.isArray(result.citation_passages)) {
+        result.citation_passages.forEach((entry: any) => {
+          if (entry?.url && entry?.passage) {
+            citationPassages[entry.url] = entry.passage;
+          }
+        });
+      }
+
       await addHistory({
         title: !!autoPrompt && result.title ? result.title : (textToAnalyze.substring(0, 60) + (textToAnalyze.length > 60 ? '...' : '')),
         originalText: !!autoPrompt && result.title ? result.title : textToAnalyze,
@@ -101,7 +111,12 @@ export default function DetectScreen() {
         time: 'Baru saja',
         confidence: result.confidence,
         summary: result.reasoning,
-        references: Array.isArray(result.references) ? result.references.slice(0, 3) : [],
+        references: Array.isArray(result.references)
+          ? result.references.slice(0, 3).map((ref: any) => ({
+              ...ref,
+              passage: citationPassages[ref.url] || ref.passage || '',
+            }))
+          : [],
         referenceUrl: result.referenceUrl || '',
         referenceTitle: result.referenceTitle || '',
         source: 'ai',
@@ -118,7 +133,7 @@ export default function DetectScreen() {
       setAnalysisStep('');
       Alert.alert(
         'Gagal Menganalisis',
-        'Pastikan server backend Python (FastAPI) Anda sudah menyala di port 8080.'
+        `Tidak dapat menghubungi server analisis di ${API_URL}.\n\n${error instanceof Error ? error.message : String(error)}`
       );
     }
   };

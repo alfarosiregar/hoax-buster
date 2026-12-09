@@ -56,7 +56,7 @@ export default function EditProfileScreen() {
     outputRange: ['0%', '25%', '50%', '75%', '100%']
   });
 
-  // Jika belum ada firstname/lastname tapi ada name (data lama), pisahkan string name
+  // Data lama: pecah "name" bila firstname/lastname belum ada
   useEffect(() => {
     if (profile && !profile.firstname && !profile.lastname && profile.name) {
       const parts = profile.name.split(' ');

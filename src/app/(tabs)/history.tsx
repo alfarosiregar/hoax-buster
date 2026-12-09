@@ -5,7 +5,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTheme } from '@/context/ThemeContext';
 import FadeInView from '@/components/FadeInView';
 import { useAuth, HistoryItem } from '@/context/AuthContext';
-import Swipeable from 'react-native-gesture-handler/Swipeable';
+import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 
 type FilterType = 'all' | 'fact' | 'hoax' | 'partial';
 
@@ -56,6 +56,8 @@ export default function HistoryScreen() {
         return { label: 'Fakta', color: theme.colors.success, bgColor: theme.colors.successLight, icon: 'checkmark-circle' as const };
       case 'partial':
         return { label: 'Keliru', color: theme.colors.warning, bgColor: theme.colors.warningLight, icon: 'alert-circle' as const };
+      case 'unverified':
+        return { label: 'Belum Terverifikasi', color: theme.colors.textMuted, bgColor: '#F3F4F6', icon: 'help-circle' as const };
       default:
         return { label: 'Unknown', color: theme.colors.textMuted, bgColor: '#F3F4F6', icon: 'help-circle' as const };
     }

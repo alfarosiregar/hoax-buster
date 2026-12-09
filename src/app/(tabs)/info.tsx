@@ -94,7 +94,7 @@ export default function NewsScreen() {
     }
 
     try {
-      // HOAX CATEGORY: Fetch from our AI Backend or direct Google Fact Check Tools API
+      // Kategori Hoax: coba backend, lalu Google Fact Check
       if (activeCategory === 'Hoax') {
         let hoaxList: NewsArticle[] = [];
 
@@ -165,7 +165,7 @@ export default function NewsScreen() {
           setRefreshing(false);
           return;
         }
-        // Jika masih kosong, biarkan lanjut ke GNews/NewsData dengan pencarian kata kunci hoaks
+        // Kosong: lanjut ke GNews/NewsData
       }
 
       // PRIMARY API: GNews

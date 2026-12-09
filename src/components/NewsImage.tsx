@@ -18,7 +18,7 @@ export default function NewsImage({ uri, style }: NewsImageProps) {
       'https://images.unsplash.com/photo-1495020689067-958852a7765e?q=80&w=400&auto=format&fit=crop',
       'https://images.unsplash.com/photo-1585829365295-ab7cd400c167?q=80&w=400&auto=format&fit=crop',
     ];
-    // Pilih gambar secara deterministik (pseudo-random) berdasarkan panjang string URL atau default index
+    // Pilih gambar cadangan dari panjang URI agar stabil
     const index = uri ? uri.length % fallbacks.length : 0;
     
     return (

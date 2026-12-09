@@ -75,6 +75,8 @@ export default function HistoryDetailScreen() {
         return { label: 'Fakta', color: theme.colors.success, bgColor: theme.colors.successLight, icon: 'checkmark-circle' as const };
       case 'partial':
         return { label: 'Keliru', color: theme.colors.warning, bgColor: theme.colors.warningLight, icon: 'alert-circle' as const };
+      case 'unverified':
+        return { label: 'Belum Terverifikasi', color: theme.colors.textMuted, bgColor: '#F3F4F6', icon: 'help-circle' as const };
       default:
         return { label: 'Tidak Diketahui', color: theme.colors.textMuted, bgColor: '#F3F4F6', icon: 'help-circle' as const };
     }
@@ -217,6 +219,14 @@ export default function HistoryDetailScreen() {
                         <Text style={[styles.linkTitle, { fontFamily: theme.typography.fontFamilyMedium }]} numberOfLines={2}>
                           {ref.title || 'Baca artikel selengkapnya'}
                         </Text>
+                        {ref.passage ? (
+                          <Text
+                            style={[styles.linkPassage, { fontFamily: theme.typography.fontFamily }]}
+                            numberOfLines={3}
+                          >
+                            “{ref.passage}”
+                          </Text>
+                        ) : null}
                         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 }}>
                           <Text style={[styles.linkUrl, { fontFamily: theme.typography.fontFamily, flex: 1, marginRight: 8 }]} numberOfLines={1}>
                             {ref.url}
@@ -449,6 +459,13 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#111827',
     marginBottom: 4,
+  },
+  linkPassage: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: '#4B5563',
+    marginBottom: 6,
+    fontStyle: 'italic',
   },
   linkUrl: {
     fontSize: 12,

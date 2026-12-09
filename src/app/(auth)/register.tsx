@@ -13,6 +13,7 @@ import {
   TextInputProps,
   Modal,
 } from 'react-native';
+import type { TextInputInstance } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, Link } from 'expo-router';
@@ -31,7 +32,7 @@ interface AnimatedInputProps extends TextInputProps {
   errorText?: string;
 }
 
-const AnimatedInput = React.forwardRef<TextInput, AnimatedInputProps>(
+const AnimatedInput = React.forwardRef<TextInputInstance, AnimatedInputProps>(
   ({ label, iconName, isPassword, errorText, ...props }, ref) => {
     const theme = useTheme();
     const [isFocused, setIsFocused] = useState(false);
@@ -144,10 +145,10 @@ export default function RegisterScreen() {
   const [errorMessage, setErrorMessage] = useState('');
   const [isNavigating, setIsNavigating] = useState(false);
 
-  const usernameRef = useRef<TextInput>(null);
-  const emailRef = useRef<TextInput>(null);
-  const passwordRef = useRef<TextInput>(null);
-  const confirmPasswordRef = useRef<TextInput>(null);
+  const usernameRef = useRef<TextInputInstance>(null);
+  const emailRef = useRef<TextInputInstance>(null);
+  const passwordRef = useRef<TextInputInstance>(null);
+  const confirmPasswordRef = useRef<TextInputInstance>(null);
 
   const isFormValid =
     fullname.trim() &&

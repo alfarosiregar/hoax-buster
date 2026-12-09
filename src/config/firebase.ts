@@ -1,9 +1,10 @@
 import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
-// @ts-ignore - getReactNativePersistence is missing from default type definitions but available in React Native
+// @ts-ignore: tipe getReactNativePersistence belum tersedia
 import { initializeAuth, getReactNativePersistence, getAuth, Auth } from 'firebase/auth';
 import { getDatabase } from 'firebase/database';
 import { getStorage } from 'firebase/storage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
 
 const firebaseConfig = {
   apiKey: "AIzaSyB3qhG1w4gNmlkDf3kllx5530ZHvDDs0b4",
@@ -21,9 +22,13 @@ let auth: Auth;
 if (getApps().length === 0) {
   // Initialize Firebase and Auth
   app = initializeApp(firebaseConfig);
-  auth = initializeAuth(app, {
-    persistence: getReactNativePersistence(AsyncStorage),
-  });
+  // Web/prerender: getAuth; React Native: simpan sesi di AsyncStorage.
+  auth =
+    Platform.OS === 'web'
+      ? getAuth(app)
+      : initializeAuth(app, {
+          persistence: getReactNativePersistence(AsyncStorage),
+        });
 } else {
   // Use existing instances (prevents error on Expo Fast Refresh)
   app = getApp();
