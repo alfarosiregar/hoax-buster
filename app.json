@@ -7,11 +7,6 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "splash": {
-      "image": "./assets/favicon.png",
-      "resizeMode": "cover",
-      "backgroundColor": "#1E3A8A"
-    },
     "assetBundlePatterns": [
       "**/*"
     ],
@@ -23,6 +18,9 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundColor": "#1E3A8A"
+      },
+      "runtimeVersion": {
+        "policy": "appVersion"
       }
     },
     "web": {
@@ -33,7 +31,14 @@
       "expo-asset",
       "expo-web-browser",
       "expo-font",
-      "expo-splash-screen",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/favicon.png",
+          "resizeMode": "cover",
+          "backgroundColor": "#1E3A8A"
+        }
+      ],
       "expo-status-bar"
     ],
     "extra": {
@@ -41,6 +46,9 @@
       "eas": {
         "projectId": "8742a9d8-5d85-4f4e-b0c0-3eff96d656c9"
       }
+    },
+    "updates": {
+      "url": "https://u.expo.dev/8742a9d8-5d85-4f4e-b0c0-3eff96d656c9"
     }
   }
 }

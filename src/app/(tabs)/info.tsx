@@ -6,7 +6,7 @@ import { useTheme } from '@/context/ThemeContext';
 import * as WebBrowser from 'expo-web-browser';
 import FadeInView from '@/components/FadeInView';
 import NewsImage from '@/components/NewsImage';
-import Constants from 'expo-constants';
+import { API_BASE_URL } from '@/config/api';
 
 // GNews API category mapping
 const GNEWS_CATEGORY_MAP: Record<string, string> = {
@@ -100,9 +100,7 @@ export default function NewsScreen() {
 
         // 1. Coba dari server backend Python terlebih dahulu
         try {
-          const debuggerHost = Constants.expoConfig?.hostUri;
-          const localIp = debuggerHost ? debuggerHost.split(':')[0] : 'localhost';
-          const API_URL = `http://${localIp}:8080`;
+          const API_URL = API_BASE_URL;
 
           const controller = new AbortController();
           const timeoutId = setTimeout(() => controller.abort(), 3500);

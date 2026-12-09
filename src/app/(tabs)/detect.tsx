@@ -15,7 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
 import { useTheme } from '@/context/ThemeContext';
 import FadeInView from '@/components/FadeInView';
-import Constants from 'expo-constants';
+import { API_BASE_URL } from '@/config/api';
 
 type InputMode = 'text' | 'url';
 
@@ -77,9 +77,7 @@ export default function DetectScreen() {
     }
 
     try {
-      const debuggerHost = Constants.expoConfig?.hostUri;
-      const localIp = debuggerHost ? debuggerHost.split(':')[0] : 'localhost';
-      const API_URL = `http://${localIp}:8080`;
+      const API_URL = API_BASE_URL;
       
       const response = await fetch(`${API_URL}/analyze`, {
         method: 'POST',

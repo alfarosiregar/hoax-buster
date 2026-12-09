@@ -11,19 +11,17 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 # type: ignore
 from langchain_core.prompts import PromptTemplate
 
-# Muat .env baik dari folder backend/ maupun root project agar selalu terbaca
+# Load environment variables
 _current_dir = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(_current_dir, ".env"))
 load_dotenv(os.path.join(_current_dir, "..", ".env"))
 
-# Pass the API key explicitly since the .env uses GEMINI_API_KEY instead of GOOGLE_API_KEY
 api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
 
-# We use gemini-3.6-flash to match the correct API version endpoint
 llm = ChatGoogleGenerativeAI(
     model="gemini-3.6-flash",
     temperature=0.2,
-    google_api_key=api_key or " placeholder_key_if_unset ",
+    google_api_key=api_key or "placeholder_key_if_unset",
     max_retries=0
 ) if api_key else None
 
@@ -49,7 +47,7 @@ Catatan: "status" hanya boleh bernilai "hoax", "fact", atau "partial". "confiden
 """
 )
 
-# Daftar kata hubung / basa-basi pesan berantai Bahasa Indonesia (Stopwords)
+# Indonesian stopwords & chain-message spam tokens
 INDONESIAN_STOPWORDS = {
     "assalamualaikum", "wr", "wb", "warahmatullahi", "wabarakatuh", "salam",
     "mohon", "izin", "ijin", "meneruskan", "teruskan", "info", "informasi",
@@ -63,15 +61,12 @@ INDONESIAN_STOPWORDS = {
     "bukan", "jangan", "ada", "bisa", "dapat", "harus", "wajib", "sangat",
     "sekali", "lebih", "paling", "juga", "pun", "saja", "hanya", "lagi",
     "para", "semua", "seluruh", "setiap", "tiap", "kami", "kita", "saya",
-    "aku", "anda", "kamu", "काला", "mereka", "beliau", "ia", "dia", "nya"
+    "aku", "anda", "kamu", "mereka", "beliau", "ia", "dia", "nya"
 }
 
 
 def fetch_url_content(url: str) -> dict:
-    """
-    Mengekstrak judul dan isi teks utama dari sebuah URL berita (Web Scraping ringan).
-    Mengembalikan dict {'title': str, 'content': str} atau {} jika gagal/bukan URL.
-    """
+    """Extract metadata title and body text from news URL."""
     result = {"title": "", "content": ""}
     try:
         req = urllib.request.Request(
@@ -88,7 +83,7 @@ def fetch_url_content(url: str) -> dict:
                 return result
             raw_html = response.read(250_000).decode("utf-8", errors="ignore")
 
-        # 1. Coba ambil OpenGraph Title / Meta Title / <title>
+        # Extract title (og:title / meta / title tag)
         og_title = re.search(
             r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)["\']',
             raw_html,
@@ -105,7 +100,7 @@ def fetch_url_content(url: str) -> dict:
             if title_tag:
                 result["title"] = html.unescape(re.sub(r"\s+", " ", title_tag.group(1))).strip()
 
-        # 2. Ambil OpenGraph Description / Meta Description
+        # Extract description
         meta_desc = re.search(
             r'<meta[^>]+(?:name|property)=["\'](?:og:description|description)["\'][^>]+content=["\']([^"\']+)["\']',
             raw_html,
@@ -117,7 +112,7 @@ def fetch_url_content(url: str) -> dict:
         )
         desc_text = html.unescape(meta_desc.group(1)).strip() if meta_desc else ""
 
-        # 3. Bersihkan script/style dan ambil paragraf <p> utama
+        # Extract article body paragraphs
         cleaned_html = re.sub(r"<(script|style|noscript|header|footer|nav)[^>]*>.*?</\1>", " ", raw_html, flags=re.IGNORECASE | re.DOTALL)
         paragraphs = re.findall(r"<p[^>]*>(.*?)</p>", cleaned_html, flags=re.IGNORECASE | re.DOTALL)
         clean_paragraphs = []
@@ -138,10 +133,7 @@ def fetch_url_content(url: str) -> dict:
 
 
 def build_curated_references(query: str) -> list:
-    """
-    Build guaranteed-valid reference URLs.
-    Using Google Search and actual TurnBackHoax URL to avoid 404s.
-    """
+    """Build fallback reference URLs."""
     encoded = quote_plus(query)
     return [
         {
@@ -158,7 +150,7 @@ def build_curated_references(query: str) -> list:
 
 
 def try_google_fact_check(query: str) -> list:
-    """Try Google Fact Check API. Returns list of {url, title, snippet, source_api} or [] on failure."""
+    """Search claims in Google Fact Check Tools API."""
     references = []
     try:
         fact_check_key = os.getenv("GOOGLE_FACT_CHECK_API_KEY")
@@ -201,18 +193,15 @@ def try_google_fact_check(query: str) -> list:
 
 
 def try_tavily(query: str) -> list:
-    """Try Tavily Search API for AI-optimized web results."""
+    """Search latest web results via Tavily Search API."""
     references = []
     try:
         tavily_key = os.getenv("TAVILY_API_KEY")
         if not tavily_key:
-            print("Tavily API key not found.")
             return references
             
         url = "https://api.tavily.com/search"
-        headers = {
-            "Content-Type": "application/json"
-        }
+        headers = {"Content-Type": "application/json"}
         data = {
             "api_key": tavily_key,
             "query": query,
@@ -241,7 +230,7 @@ def try_tavily(query: str) -> list:
 
 
 def try_wikipedia(query: str) -> list:
-    """Try Wikipedia API for direct factual articles."""
+    """Search factual articles from Wikipedia API."""
     references = []
     try:
         clean_query = quote_plus(query.replace("hoaks", "").replace("fakta", "").strip())
@@ -266,19 +255,12 @@ def try_wikipedia(query: str) -> list:
 
 
 def extract_keywords(claim: str, llm=None) -> str:
-    """
-    Mengekstrak kata kunci penting (Query Formulation) dari klaim atau URL
-    dengan menyaring stopwords/basa-basi pesan berantai agar Retrieval akurat.
-    """
+    """Extract search keywords and filter out stop words."""
     try:
         original_claim = claim.strip()
-        # Hapus URL dari teks klaim
         text_without_url = re.sub(r'http[s]?://\S+', ' ', original_claim)
-        
-        # Bersihkan karakter non-alfanumerik kecuali spasi
         tokens = re.findall(r'[a-zA-Z0-9]+', text_without_url)
         
-        # Saring stopwords Bahasa Indonesia dan kata yang terlalu pendek (kecuali angka/singkatan penting)
         meaningful_words = []
         seen_lower = set()
         for w in tokens:
@@ -294,13 +276,10 @@ def extract_keywords(claim: str, llm=None) -> str:
                 break
                 
         keywords = " ".join(meaningful_words)
-        
-        # Jika hasil penyaringan terlalu pendek tapi teks asli ada, ambil kata tanpa filter ketat
         if len(meaningful_words) < 2 and tokens:
             keywords = " ".join(tokens[:10])
         
         if not keywords.strip():
-            # Jika pengguna hanya memasukkan URL, ekstrak kata bermakna dari path/slug URL
             urls = re.findall(r'http[s]?://\S+', original_claim)
             if urls:
                 parsed = urlparse(urls[0])
@@ -311,7 +290,6 @@ def extract_keywords(claim: str, llm=None) -> str:
                 ]
                 keywords = " ".join(slug_words[:10])
         
-        # Pastikan tidak pernah mengembalikan string kosong agar API tidak error 400
         final_query = keywords.strip() if keywords.strip() else original_claim[:50].strip()
         return final_query if final_query else "berita terkini indonesia"
     except Exception as e:
@@ -319,7 +297,7 @@ def extract_keywords(claim: str, llm=None) -> str:
         return claim[:50].strip() or "berita terkini indonesia"
 
 
-# Alias untuk menjaga kompatibilitas dengan endpoint /debug-search di main.py
+# Endpoint aliases for compatibility
 def search_google_fact_check(query: str, max_results: int = 3) -> list:
     return try_google_fact_check(query)[:max_results]
 
@@ -329,6 +307,7 @@ def search_duckduckgo(query: str, max_results: int = 3) -> list:
 
 
 def call_groq_api(prompt_text: str) -> str:
+    """Execute analysis via Groq LPU API."""
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
         raise ValueError("GROQ_API_KEY not found")
@@ -355,6 +334,7 @@ def call_groq_api(prompt_text: str) -> str:
 
 
 def call_openrouter_api(prompt_text: str) -> str:
+    """Execute analysis via OpenRouter free model pool."""
     api_key = os.getenv("OPENROUTER_API_KEY")
     if not api_key:
         raise ValueError("OPENROUTER_API_KEY not found")
@@ -366,12 +346,11 @@ def call_openrouter_api(prompt_text: str) -> str:
         "X-Title": "HoaxBuster App"
     }
     
-    # Menggunakan model-model gratis terbaru di OpenRouter
     models_to_try = [
-        "openrouter/free", # Fitur Auto-Router dari OpenRouter untuk model gratis
-        "deepseek/deepseek-chat:free", # DeepSeek V3 (Sangat Cerdas)
-        "meta-llama/llama-3.2-3b-instruct:free", # LLaMA 3.2 terbaru
-        "google/gemini-2.0-flash-exp:free" # Gemini 2.0 Flash
+        "openrouter/free",
+        "deepseek/deepseek-chat:free",
+        "meta-llama/llama-3.2-3b-instruct:free",
+        "google/gemini-2.0-flash-exp:free"
     ]
     
     last_error = None
@@ -391,16 +370,13 @@ def call_openrouter_api(prompt_text: str) -> str:
             last_error = e
             error_body = e.read().decode("utf-8")
             print(f"[OpenRouter] Gagal pada model {model_id}. Error {e.code}: {error_body}")
-            continue # Tetap lanjut mencoba model berikutnya agar aman
+            continue
             
     raise ValueError(f"Semua model gratis OpenRouter gagal. Error terakhir: {last_error}")
 
 
 def parse_llm_json(raw_content: str) -> dict:
-    """
-    Mengekstrak objek JSON dengan aman meskipun LLM membungkusnya
-    dengan teks pengantar atau blok markdown ```json ... ```.
-    """
+    """Safely parse JSON response from LLM output."""
     content = str(raw_content).strip()
     if content.startswith("```json"):
         content = content[7:]
@@ -422,38 +398,34 @@ def parse_llm_json(raw_content: str) -> dict:
 
 
 async def analyze_hoax(text: str, is_category: bool = False) -> dict:
+    """RAG pipeline: Query formulation, retrieval, multi-LLM generation, and formatting."""
     try:
         effective_claim = text.strip()
         urls_in_input = re.findall(r'http[s]?://\S+', effective_claim)
+        scraped = {}
 
-        # Pra-pemrosesan: Jika pengguna memasukkan URL, ekstrak judul & isi berita dari halaman web tersebut
+        # Preprocessing: URL scraping
         if urls_in_input and not is_category:
             scraped = fetch_url_content(urls_in_input[0])
             if scraped.get("title") or scraped.get("content"):
                 scraped_title = scraped.get("title", "")
                 scraped_body = scraped.get("content", "")
-                print(f"Berhasil mengekstrak konten URL: {scraped_title}")
                 text_without_url = re.sub(r'http[s]?://\S+', '', effective_claim).strip()
                 if text_without_url:
                     effective_claim = f"{text_without_url}\n(Judul Artikel URL: {scraped_title}. Ringkasan Isi: {scraped_body})"
                 else:
                     effective_claim = f"{scraped_title}. {scraped_body}".strip()
 
-        # Tahap 1: Query Formulation (Ekstraksi kata kunci untuk Retrieval)
+        # Step 1: Query Formulation
         search_source_text = scraped.get("title") if (urls_in_input and not is_category and scraped.get("title")) else effective_claim
         search_keywords = extract_keywords(search_source_text, llm)
-        print(f"Original text: {text}")
-        print(f"Extracted keywords for search: {search_keywords}")
 
-        # Tahap 2: Retrieval (Mengambil bukti faktual dari sumber eksternal)
+        # Step 2: Retrieval (Google Fact Check -> Tavily -> Wikipedia)
         retrieved_references = []
 
-        # 2a. Cari di Google Fact Check Tools terlebih dahulu
         gfc_query = search_keywords if not is_category else f"{search_keywords} kominfo"
         retrieved_references = try_google_fact_check(gfc_query)
-        print(f"Google Fact Check: {len(retrieved_references)} results")
 
-        # 2b. Jika referensi belum mencapai 3, perkaya dengan Tavily Search API
         if len(retrieved_references) < 3:
             tavily_query = f"cek fakta {search_keywords}" if not is_category else f"hoaks {search_keywords} kominfo"
             tavily_refs = try_tavily(tavily_query)
@@ -461,9 +433,7 @@ async def analyze_hoax(text: str, is_category: bool = False) -> dict:
             for r in tavily_refs:
                 if r['url'] not in existing and len(retrieved_references) < 3:
                     retrieved_references.append(r)
-            print(f"After Tavily: {len(retrieved_references)} results")
 
-        # 2c. Jika masih belum ada konteks faktual yang cukup, coba cari artikel ensiklopedia Wikipedia
         if len(retrieved_references) < 2 and not is_category:
             wiki_refs = try_wikipedia(search_keywords)
             existing = {r['url'] for r in retrieved_references}
@@ -471,7 +441,7 @@ async def analyze_hoax(text: str, is_category: bool = False) -> dict:
                 if w['url'] not in existing and len(retrieved_references) < 3:
                     retrieved_references.append(w)
 
-        # Tahap 3: Augmentation (Menyusun konteks murni dari hasil Retrieval tanpa dicemari fallback link kosong)
+        # Step 3: Augmentation
         if retrieved_references:
             search_context = "\n".join([
                 f"[{i+1}] Sumber: {r.get('source_api', 'Web')} | Judul: {r['title']} | Ringkasan Fakta: {r.get('snippet', '')} ({r['url']})"
@@ -480,7 +450,7 @@ async def analyze_hoax(text: str, is_category: bool = False) -> dict:
         else:
             search_context = "Tidak ditemukan artikel verifikasi spesifik di mesin pencari untuk kata kunci ini. Gunakan penalaran faktual yang objektif."
 
-        # Tahap 4: Generation (Analisis menggunakan Multi-LLM Fallback)
+        # Step 4: Generation (Groq -> Gemini -> OpenRouter)
         if is_category:
             custom_prompt = PromptTemplate(
                 input_variables=["category", "search_results"],
@@ -508,35 +478,27 @@ Catatan: "status" harus selalu "hoax". Pastikan JSON valid.
             prompt = prompt_template.format(claim=effective_claim, search_results=search_context)
 
         try:
-            print("Mencoba analisis dengan Groq (LLaMA 3.1)...")
             raw_content = call_groq_api(prompt)
-            print("Berhasil menggunakan Groq.")
-        except Exception as e_groq:
-            print(f"Groq gagal ({e_groq}), menggunakan fallback Gemini...")
+        except Exception:
             try:
                 if llm is None:
                     raise ValueError("GEMINI_API_KEY tidak ditemukan")
-                print("Mencoba analisis langsung dengan Gemini...")
                 response = llm.invoke(prompt)
                 raw_content = response.content
                 if isinstance(raw_content, list):
                     raw_content = str(raw_content[0].get("text", "")) if raw_content else ""
                 else:
                     raw_content = str(raw_content)
-                print("Berhasil menggunakan Gemini.")
-            except Exception as e_gemini:
-                print(f"Gemini gagal ({e_gemini}), menggunakan fallback OpenRouter...")
+            except Exception:
                 try:
-                    print("Mencoba analisis dengan OpenRouter (OpenRouter Auto Free)...")
                     raw_content = call_openrouter_api(prompt)
-                    print("Berhasil menggunakan OpenRouter.")
                 except Exception as e_or:
                     print(f"Semua API GAGAL: {e_or}")
                     raw_content = "{}"
 
         result = parse_llm_json(raw_content)
 
-        # Validasi struktur output agar aplikasi frontend tidak pernah crash
+        # Output validation
         if result.get("status") not in ("hoax", "fact", "partial"):
             result["status"] = "partial"
         try:
@@ -546,7 +508,7 @@ Catatan: "status" harus selalu "hoax". Pastikan JSON valid.
         if not result.get("reasoning"):
             result["reasoning"] = "Analisis selesai dilakukan berdasarkan referensi yang tersedia."
 
-        # Tahap 5: Penyusunan Referensi Akhir untuk UI (Post-Processing)
+        # Step 5: Post-processing references
         final_references = list(retrieved_references)
 
         if result.get("status") == "fact":
@@ -567,7 +529,6 @@ Catatan: "status" harus selalu "hoax". Pastikan JSON valid.
                             
             result["references"] = filtered_refs[:3]
         else:
-            # Hanya tambahkan fallback link kurasi SETELAH LLM selesai menganalisis
             if len(final_references) < 3:
                 curated = build_curated_references(search_keywords)
                 existing = {r['url'] for r in final_references}
@@ -575,10 +536,6 @@ Catatan: "status" harus selalu "hoax". Pastikan JSON valid.
                     if c['url'] not in existing and len(final_references) < 3:
                         final_references.append(c)
             result["references"] = final_references[:3]
-
-        print(f"Returning {len(result['references'])} references:")
-        for ref in result["references"]:
-            print(f"  - {ref['url']}")
 
         return result
 

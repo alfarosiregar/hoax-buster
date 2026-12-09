@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Image, Linking, ActivityIndicator, RefreshControl, Animated, Modal, Platform } from 'react-native';
 import { useRouter } from 'expo-router';
-import Constants from 'expo-constants';
+import { API_BASE_URL } from '@/config/api';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as WebBrowser from 'expo-web-browser';
@@ -210,9 +210,7 @@ export default function HomeScreen() {
 
       // 1. Coba ambil melalui server Backend Python jika sedang berjalan
       try {
-        const debuggerHost = Constants.expoConfig?.hostUri;
-        const localIp = debuggerHost ? debuggerHost.split(':')[0] : 'localhost';
-        const API_URL = `http://${localIp}:8080`;
+        const API_URL = API_BASE_URL;
 
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 3500);
