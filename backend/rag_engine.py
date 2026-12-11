@@ -974,9 +974,10 @@ async def analyze_hoax(text: str, is_category: bool = False, use_cache: bool = T
         # Bukti harus searah dengan verdict: fact ditopang, hoax dibantah
         aligned = _aligned_citations(judged, result["status"])
         tier1_cited = any(_tier(references[i - 1]) == 1 for i in aligned if 1 <= i <= len(references))
-        contradiction = (result["status"] == "fact" and refute and not support) or (
-            result["status"] == "hoax" and support and not refute
-        )
+        # "partial" juga harus punya penopang: hanya bantahan berarti isi klaim terbantah
+        contradiction = (
+            result["status"] in ("fact", "partial") and refute and not support
+        ) or (result["status"] == "hoax" and support and not refute)
 
         if not verified:
             result["status"] = "unverified"
@@ -993,10 +994,14 @@ async def analyze_hoax(text: str, is_category: bool = False, use_cache: bool = T
                     " Arah bukti yang ditemukan tidak menopang kesimpulan tersebut, jadi hasil ini belum bisa dipastikan."
                 )
             elif result["status"] in ("hoax", "fact") and not tier1_cited:
-                result["status"] = "partial"
+                # Bukti searah yang bulat tetap dipertahankan; "partial" hanya untuk
+                # bukti bercampur arah atau tidak ada bukti yang searah.
+                opposed = refute if result["status"] == "fact" else support
                 result["confidence"] = min(result["confidence"], 70)
+                if not aligned or opposed:
+                    result["status"] = "partial"
                 result["reasoning"] += (
-                    " Bukti pendukung baru berasal dari artikel web, belum ada verifikasi resmi pemeriksa fakta."
+                    " Bukti berasal dari artikel web, belum ada verifikasi resmi pemeriksa fakta."
                 )
             if not citations:
                 result["confidence"] = min(result["confidence"], 60)
@@ -1073,8 +1078,10 @@ async def analyze_hoax(text: str, is_category: bool = False, use_cache: bool = T
         reasoning = "Sistem gagal menghubungi mesin pencari atau AI. Silakan coba lagi."
         if "429" in message or "RESOURCE_EXHAUSTED" in message:
             reasoning = "Kuota AI gratis sedang tercapai. Tunggu sekitar satu menit lalu coba lagi."
+        # Kegagalan infrastruktur bukan verdict: jangan tampil atau tersimpan sebagai hasil
         return {
-            "status": "unverified",
+            "status": "error",
+            "error": True,
             "confidence": 0,
             "reasoning": reasoning,
             "references": [],
@@ -1082,7 +1089,7 @@ async def analyze_hoax(text: str, is_category: bool = False, use_cache: bool = T
             "cited_urls": [],
             "verified": False,
             "evidence_level": "none",
-            "trace": {"error": message[:200]},
+            "trace": {"error": message[:200], "failed": True},
         }
 
 

@@ -78,7 +78,8 @@ async def run(claims: list, delay: float = 1.5) -> dict:
         # Evaluasi wajib menjalankan pipeline penuh agar hasil lama tidak menutupi regresi
         result = await analyze_hoax(item["claim"], use_cache=False)
         trace = result.get("trace") or {}
-        predicted = normalize(result.get("status", ""))
+        # Gangguan penyedia dicatat terpisah, bukan dihitung sebagai klaim tanpa verdict
+        predicted = "error" if result.get("status") == "error" else normalize(result.get("status", ""))
         support = int(trace.get("citations_support") or 0)
         refute = int(trace.get("citations_refute") or 0)
         conformant = is_conformant(predicted, support, refute, bool(trace.get("contradicted")))
@@ -107,9 +108,10 @@ async def run(claims: list, delay: float = 1.5) -> dict:
             f"{rows[-1]['seconds']:5.1f}s | {item['claim'][:60]}"
         )
 
-    labeled = [row for row in rows if row["predicted"] != "unverified"]
+    labeled = [row for row in rows if row["predicted"] not in ("unverified", "error")]
     metrics = {
         "total": len(rows),
+        "errors": sum(1 for row in rows if row["predicted"] == "error"),
         "covered": len(labeled),
         "coverage": round(len(labeled) / max(len(rows), 1), 3),
         "accuracy": round(

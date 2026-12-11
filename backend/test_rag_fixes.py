@@ -703,6 +703,9 @@ def test_tier1_survives_reference_limit():
 def _stance_llm(status, stance):
     def fake_llm(prompt):
         if "Tentukan arah setiap bukti" in prompt:
+            if stance == "mixed":
+                evidence = [{"index": 1, "stance": "support"}, {"index": 2, "stance": "refute"}]
+                return json.dumps({"evidence": evidence})
             return json.dumps({"evidence": [{"index": 1, "stance": stance}]})
         if "Urutkan bukti" in prompt:
             return json.dumps({"ranking": [1]})
@@ -710,7 +713,9 @@ def _stance_llm(status, stance):
             return json.dumps({"keywords": "vaksin covid chip 5g"})
         if "Pecah klaim" in prompt:
             return json.dumps({"claims": []})
-        return json.dumps({"status": status, "confidence": 88, "reasoning": "uji", "citations": [1]})
+        # Bukti campuran butuh dua sitasi agar arah keduanya ikut dinilai
+        cited = [1, 2] if stance == "mixed" else [1]
+        return json.dumps({"status": status, "confidence": 88, "reasoning": "uji", "citations": cited})
 
     return fake_llm
 
@@ -721,6 +726,7 @@ def test_directed_verification():
     original_wiki = rag.try_wikipedia
     tier1 = dict(FAKE_REFERENCE)
     web = _reference("https://web.id/artikel", "Artikel vaksin", "Tavily Search API", "vaksin covid chip 5g")
+    web2 = _reference("https://web.id/artikel-2", "Artikel vaksin 2", "Tavily Search API", "vaksin covid chip 5g")
 
     def run(status, stance, refs):
         corpus.search = lambda query, k=3, **kwargs: [dict(ref) for ref in refs]
@@ -735,6 +741,9 @@ def test_directed_verification():
         web_only = run("fact", "support", [web])
         partial_refuted = run("partial", "refute", [tier1])
         partial_supported = run("partial", "support", [web])
+        partial_mixed = run("partial", "mixed", [tier1])
+        web_hoax = run("hoax", "refute", [web])
+        mixed_fact = run("fact", "mixed", [web, web2])
     finally:
         corpus.search, rag._call_llm = original_search, original_llm
         rag.try_wikipedia = original_wiki
@@ -775,6 +784,31 @@ def test_directed_verification():
         "partial dengan bukti penopang memakai level bukti itu",
         partial_supported.get("evidence_level") == "web",
         partial_supported.get("evidence_level"),
+    )
+    check(
+        "partial yang hanya dibantah tidak diloloskan",
+        partial_refuted["status"] == "unverified" and partial_refuted["confidence"] <= 45,
+        (partial_refuted["status"], partial_refuted["confidence"]),
+    )
+    check(
+        "partial dengan bukti campuran tetap partial",
+        partial_mixed["status"] == "partial",
+        (partial_mixed["status"], partial_mixed.get("evidence_level")),
+    )
+    check(
+        "fact dengan bukti web searah tetap fact",
+        web_only["status"] == "fact" and web_only["confidence"] <= 70,
+        (web_only["status"], web_only["confidence"]),
+    )
+    check(
+        "hoax dengan bukti web searah tetap hoax",
+        web_hoax["status"] == "hoax" and web_hoax.get("evidence_level") == "web",
+        (web_hoax["status"], web_hoax.get("evidence_level")),
+    )
+    check(
+        "fact dengan bukti bercampur menjadi partial",
+        mixed_fact["status"] == "partial",
+        (mixed_fact["status"], mixed_fact.get("evidence_level")),
     )
     check(
         "potongan sitasi membawa arah bukti",
@@ -900,6 +934,41 @@ def test_api_endpoint():
     check("respons endpoint berstatus hoax", payload.get("status") == "hoax", payload.get("status"))
 
 
+def test_provider_failure_is_error():
+    """Kegagalan penyedia tidak boleh tampil atau tersimpan sebagai verdict."""
+    from fastapi.testclient import TestClient
+
+    import main
+
+    original_search, original_llm = corpus.search, rag._call_llm
+    original_wiki = rag.try_wikipedia
+    claim = "Klaim uji kegagalan penyedia tentang obat herbal ajaib"
+
+    def dead_llm(prompt):
+        raise ValueError("Semua penyedia LLM gagal: groq: HTTP 500")
+
+    corpus.search = lambda query, k=3, **kwargs: [dict(FAKE_REFERENCE)]
+    rag._call_llm = dead_llm
+    rag.try_wikipedia = lambda query: []
+    try:
+        result = asyncio.run(rag.analyze_hoax(claim, use_cache=False))
+        stored = store.cache_get(rag.VERDICT_CACHE_NS, store.fingerprint(claim))
+        response = TestClient(main.app).post("/analyze", json={"text": f"{claim} (ulang)"})
+    finally:
+        corpus.search, rag._call_llm = original_search, original_llm
+        rag.try_wikipedia = original_wiki
+
+    check("kegagalan penyedia berstatus error", result["status"] == "error", result["status"])
+    check("kegagalan penyedia ditandai error", result.get("error") is True, result.get("error"))
+    check("kegagalan penyedia tidak masuk cache", stored is None, stored)
+    check("endpoint membalas 503 saat penyedia gagal", response.status_code == 503, response.status_code)
+    check(
+        "alasan kegagalan dikirim ke klien",
+        bool(response.json().get("detail")),
+        response.json().get("detail"),
+    )
+
+
 def main() -> int:
     test_rerank()
     test_recency_and_evidence()
@@ -926,6 +995,7 @@ def main() -> int:
     test_directed_verification()
     test_blocked_url()
     test_api_endpoint()
+    test_provider_failure_is_error()
     test_verdict_cache()
 
     print(f"\n{CHECKS - len(FAILURES)}/{CHECKS} pemeriksaan lulus")

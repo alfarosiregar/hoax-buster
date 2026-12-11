@@ -88,7 +88,15 @@ export default function DetectScreen() {
       });
 
       if (!response.ok) {
-        throw new Error('Gagal menghubungi server AI');
+        // Server mengirim alasan kegagalan agar tidak muncul sebagai verdict
+        let message = 'Gagal menghubungi server AI';
+        try {
+          const body = await response.json();
+          if (body?.detail) message = String(body.detail);
+        } catch {
+          // Badan respons bukan JSON, pakai pesan bawaan
+        }
+        throw new Error(message);
       }
 
       const result = await response.json();

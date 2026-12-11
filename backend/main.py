@@ -5,6 +5,7 @@ import urllib.request
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 import store
@@ -37,7 +38,14 @@ def health():
 
 @app.post("/analyze")
 async def analyze(req: AnalyzeRequest):
-    return await analyze_hoax(req.text, req.is_category)
+    result = await analyze_hoax(req.text, req.is_category)
+    # Gangguan penyedia dikirim sebagai 503 agar tidak tersimpan sebagai verdict palsu
+    if result.get("status") == "error":
+        return JSONResponse(
+            status_code=503,
+            content={**result, "detail": result.get("reasoning", "Analisis gagal.")},
+        )
+    return result
 
 
 @app.get("/debug-search")
