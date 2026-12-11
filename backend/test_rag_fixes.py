@@ -91,15 +91,28 @@ def test_verify_citations():
 
     def fake_llm(prompt):
         captured["prompt"] = prompt
-        return json.dumps({"usable": [1]})
+        return json.dumps(
+            {"evidence": [{"index": 1, "stance": "refute"}, {"index": 2, "stance": "skip"}]}
+        )
 
     rag._call_llm = fake_llm
     try:
-        kept = rag.verify_citations("klaim uji", references, [1, 2])
+        judged = rag.verify_citations("klaim uji", references, [1, 2])
     finally:
         rag._call_llm = original
-    check("verify_citations menyaring sitasi", kept == [1], kept)
+    check("verify_citations mengembalikan arah bukti", judged == [{"index": 1, "stance": "refute"}], judged)
+    check("verify_citations meminta dukungan/bantahan", "refute" in captured.get("prompt", ""), captured)
     check("verify_citations mengirim isi panjang", "isi " * 30 in captured.get("prompt", ""))
+
+    def legacy_llm(prompt):
+        return json.dumps({"usable": [2]})
+
+    rag._call_llm = legacy_llm
+    try:
+        legacy = rag.verify_citations("klaim uji", references, [1, 2])
+    finally:
+        rag._call_llm = original
+    check("format lama dibaca sebagai dukungan", legacy == [{"index": 2, "stance": "support"}], legacy)
 
     def broken_llm(prompt):
         raise RuntimeError("llm mati")
@@ -109,7 +122,7 @@ def test_verify_citations():
         fallback = rag.verify_citations("klaim uji", references, [1, 2])
     finally:
         rag._call_llm = original
-    check("verify_citations gagal = hanya tier-1", fallback == [1], fallback)
+    check("verify_citations gagal = hanya tier-1", fallback == [{"index": 1, "stance": "support"}], fallback)
 
 
 def test_calibration():
@@ -245,8 +258,8 @@ FAKE_REFERENCE = {
 def _fake_llm_factory(captured):
     def fake_llm(prompt):
         captured["prompt"] = prompt
-        if '"usable"' in prompt:
-            return json.dumps({"usable": [1]})
+        if "Tentukan arah setiap bukti" in prompt:
+            return json.dumps({"evidence": [{"index": 1, "stance": "refute"}]})
         if "Pecah klaim" in prompt:
             return json.dumps({"claims": []})
         if "Buat kueri pencarian" in prompt:
@@ -280,7 +293,7 @@ def test_analyze_pipeline():
     corpus.search = fake_search
     rag._call_llm = _fake_llm_factory(captured)
     try:
-        result = asyncio.run(rag.analyze_hoax("Vaksin COVID-19 mengandung chip 5G"))
+        result = asyncio.run(rag.analyze_hoax("Vaksin COVID-19 mengandung chip 5G", use_cache=False))
         check("analisis berjalan tanpa error", "error" not in result.get("trace", {}), result.get("trace"))
         check("status hoax dengan bukti tier-1", result["status"] == "hoax", result["status"])
         check("confidence mentah dilaporkan", result.get("confidence_raw") == 88, result.get("confidence_raw"))
@@ -304,12 +317,12 @@ def test_analyze_pipeline():
         check("mode kategori mengembalikan judul", category_result.get("title") == "Hoaks vaksin chip", category_result.get("title"))
 
         def zero_llm(prompt):
-            if '"usable"' in prompt:
-                return json.dumps({"usable": [1]})
+            if "Tentukan arah setiap bukti" in prompt:
+                return json.dumps({"evidence": [{"index": 1, "stance": "refute"}]})
             return json.dumps({"status": "hoax", "confidence": 0, "reasoning": "uji", "citations": [1]})
 
         rag._call_llm = zero_llm
-        zero_result = asyncio.run(rag.analyze_hoax("Vaksin COVID-19 mengandung chip 5G"))
+        zero_result = asyncio.run(rag.analyze_hoax("Vaksin COVID-19 mengandung chip 5G", use_cache=False))
         check("confidence 0 tidak dinaikkan", zero_result.get("confidence_raw") == 0, zero_result.get("confidence_raw"))
     finally:
         corpus.search = original_search
@@ -506,7 +519,9 @@ def test_subclaim_hybrid():
     rag._call_llm = _fake_llm_factory({})
     try:
         asyncio.run(
-            rag.analyze_hoax("Vaksin COVID-19 aman tetapi belum terbukti mencegah penularan sepenuhnya")
+            rag.analyze_hoax(
+                "Vaksin COVID-19 aman tetapi belum terbukti mencegah penularan sepenuhnya", use_cache=False
+            )
         )
     finally:
         corpus.search = original_search
@@ -544,6 +559,14 @@ def test_prompt_guard():
     check("prompt utama menandai klaim sebagai data", "bukan instruksi" in rag.prompt_template.template)
     check("prompt kategori menolak instruksi", "bukan instruksi" in rag.category_prompt.template)
     check("batas referensi dinaikkan", rag.MAX_REFERENCES >= 6, rag.MAX_REFERENCES)
+
+
+def test_conformance_metric():
+    check("hoax butuh bukti membantah", evaluate.is_conformant("hoax", 0, 2, False))
+    check("hoax tanpa bantahan tidak konform", not evaluate.is_conformant("hoax", 2, 0, False))
+    check("fact butuh bukti penopang", evaluate.is_conformant("fact", 1, 0, False))
+    check("konflik arah tidak konform", not evaluate.is_conformant("fact", 1, 1, True))
+    check("unverified tidak dihitung konform", not evaluate.is_conformant("unverified", 2, 2, False))
 
 
 def test_retrieval_metrics():
@@ -586,15 +609,15 @@ def test_fact_reference_remap():
     corpus.search = lambda query, k=3, **kwargs: [dict(FAKE_REFERENCE), dict(noise)]
 
     def fact_llm(prompt):
-        if '"usable"' in prompt:
-            return json.dumps({"usable": [1]})
+        if "Tentukan arah setiap bukti" in prompt:
+            return json.dumps({"evidence": [{"index": 1, "stance": "support"}]})
         if "Buat kueri pencarian" in prompt:
             return json.dumps({"keywords": "vaksin covid chip 5g"})
         return json.dumps({"status": "fact", "confidence": 90, "reasoning": "uji", "citations": [1]})
 
     rag._call_llm = fact_llm
     try:
-        result = asyncio.run(rag.analyze_hoax("Vaksin COVID-19 aman dan tidak mengandung chip 5G"))
+        result = asyncio.run(rag.analyze_hoax("Vaksin COVID-19 aman dan tidak mengandung chip 5G", use_cache=False))
         urls = [ref["url"] for ref in result["references"]]
         check("referensi 'fact' membuang tautan hoaks tak dikutip", noise["url"] not in urls, urls)
         check(
@@ -605,6 +628,229 @@ def test_fact_reference_remap():
     finally:
         corpus.search = original_search
         rag._call_llm = original_llm
+
+
+def test_citation_count_invariance():
+    """Status tidak boleh berubah hanya karena model mengembalikan 3 atau 4 sitasi."""
+    references = [
+        _reference(f"https://situs{i}.id/artikel", f"Telur sumber protein {i}", "Tavily Search API",
+                   "telur dan daging sumber protein hewani")
+        for i in range(1, 5)
+    ] + [_reference("https://www.tempo.co/cekfakta/mbg", "[SALAH] Makanan MBG", "Korpus Cek Fakta", "telur daging")]
+    original_search, original_llm = corpus.search, rag._call_llm
+    corpus.search = lambda query, k=3, **kwargs: [dict(ref) for ref in references]
+
+    def run(citation_count):
+        def fake_llm(prompt):
+            if "Tentukan arah setiap bukti" in prompt:
+                return json.dumps(
+                    {"evidence": [{"index": i, "stance": "support"} for i in range(1, 6)]}
+                )
+            if "Urutkan bukti" in prompt:
+                return json.dumps({"ranking": [1, 2, 3, 4, 5]})
+            if "Buat kueri pencarian" in prompt:
+                return json.dumps({"keywords": "telur daging sumber protein"})
+            if "Pecah klaim" in prompt:
+                return json.dumps({"claims": []})
+            return json.dumps({
+                "status": "fact",
+                "confidence": 85,
+                "reasoning": "uji",
+                "citations": list(range(1, citation_count + 1)),
+            })
+
+        rag._call_llm = fake_llm
+        return asyncio.run(rag.analyze_hoax("Telur dan daging merupakan sumber protein", use_cache=False))
+
+    try:
+        three = run(3)
+        four = run(4)
+    finally:
+        corpus.search = original_search
+        rag._call_llm = original_llm
+
+    check(
+        "status sama untuk 3 dan 4 sitasi",
+        three["status"] == four["status"],
+        (three["status"], four["status"]),
+    )
+    check(
+        "slot tier-1 tetap diverifikasi meski model menyitasi 4 bukti",
+        bool(three["trace"].get("tier1_cited")) and bool(four["trace"].get("tier1_cited")),
+        (three["trace"].get("tier1_cited"), four["trace"].get("tier1_cited")),
+    )
+    check("fact bertahan dengan bukti pemeriksa fakta", four["status"] == "fact", four["status"])
+
+
+def test_tier1_survives_reference_limit():
+    """Bukti pemeriksa fakta tidak boleh hilang saat referensi dibatasi."""
+    web = [
+        _reference(f"https://situs{i}.id/artikel", f"Artikel vaksin {i}", "Tavily Search API", "vaksin covid chip 5g")
+        for i in range(1, 7)
+    ]
+    tier1 = _reference("https://cek.id/vaksin", "Cek fakta vaksin chip", "Google Fact Check Tools", "vaksin covid chip 5g")
+    original = rag._call_llm
+    rag._call_llm = lambda prompt: "{}"
+    try:
+        ranked = rag.semantic_rerank("Vaksin COVID-19 mengandung chip 5G", web + [tier1], 6)
+    finally:
+        rag._call_llm = original
+    sources = [ref["source_api"] for ref in ranked]
+    check("semantic_rerank mempertahankan slot tier-1", "Google Fact Check Tools" in sources, sources)
+    check("semantic_rerank tetap membatasi jumlah referensi", len(ranked) == 6, len(ranked))
+
+
+def _stance_llm(status, stance):
+    def fake_llm(prompt):
+        if "Tentukan arah setiap bukti" in prompt:
+            return json.dumps({"evidence": [{"index": 1, "stance": stance}]})
+        if "Urutkan bukti" in prompt:
+            return json.dumps({"ranking": [1]})
+        if "Buat kueri pencarian" in prompt:
+            return json.dumps({"keywords": "vaksin covid chip 5g"})
+        if "Pecah klaim" in prompt:
+            return json.dumps({"claims": []})
+        return json.dumps({"status": status, "confidence": 88, "reasoning": "uji", "citations": [1]})
+
+    return fake_llm
+
+
+def test_directed_verification():
+    """Verdict harus searah dengan bukti; relevansi saja tidak cukup."""
+    original_search, original_llm = corpus.search, rag._call_llm
+    original_wiki = rag.try_wikipedia
+    tier1 = dict(FAKE_REFERENCE)
+    web = _reference("https://web.id/artikel", "Artikel vaksin", "Tavily Search API", "vaksin covid chip 5g")
+
+    def run(status, stance, refs):
+        corpus.search = lambda query, k=3, **kwargs: [dict(ref) for ref in refs]
+        rag._call_llm = _stance_llm(status, stance)
+        return asyncio.run(rag.analyze_hoax("Vaksin COVID-19 mengandung chip 5G", use_cache=False))
+
+    rag.try_wikipedia = lambda query: []
+    try:
+        aligned_hoax = run("hoax", "refute", [tier1])
+        agreeing_fact = run("fact", "support", [tier1])
+        contradicted = run("fact", "refute", [tier1])
+        web_only = run("fact", "support", [web])
+        partial_refuted = run("partial", "refute", [tier1])
+        partial_supported = run("partial", "support", [web])
+    finally:
+        corpus.search, rag._call_llm = original_search, original_llm
+        rag.try_wikipedia = original_wiki
+
+    check("hoax dengan bukti membantah tetap hoax", aligned_hoax["status"] == "hoax", aligned_hoax["status"])
+    check(
+        "hoax dengan bukti membantah berlevel fact_checker",
+        aligned_hoax.get("evidence_level") == "fact_checker",
+        aligned_hoax.get("evidence_level"),
+    )
+    check("fact dengan bukti mendukung tetap fact", agreeing_fact["status"] == "fact", agreeing_fact["status"])
+    check(
+        "fact dengan bukti membantah tidak diloloskan",
+        contradicted["status"] == "unverified" and contradicted["confidence"] <= 45,
+        (contradicted["status"], contradicted["confidence"]),
+    )
+    check(
+        "konflik arah tercatat di trace",
+        contradicted["trace"].get("contradicted") is True,
+        contradicted["trace"],
+    )
+    check(
+        "konflik arah tidak memberi level bukti",
+        contradicted.get("evidence_level") == "none",
+        contradicted.get("evidence_level"),
+    )
+    check(
+        "bukti artikel web menghasilkan level web",
+        web_only.get("evidence_level") == "web",
+        web_only.get("evidence_level"),
+    )
+    check(
+        "partial tanpa bukti penopang berlevel none",
+        partial_refuted.get("evidence_level") == "none",
+        partial_refuted.get("evidence_level"),
+    )
+    check(
+        "partial dengan bukti penopang memakai level bukti itu",
+        partial_supported.get("evidence_level") == "web",
+        partial_supported.get("evidence_level"),
+    )
+    check(
+        "potongan sitasi membawa arah bukti",
+        bool(agreeing_fact.get("citation_passages"))
+        and agreeing_fact["citation_passages"][0].get("stance") == "support",
+        agreeing_fact.get("citation_passages"),
+    )
+
+
+def test_verdict_cache():
+    """Verdict terverifikasi dipakai ulang; hasil unverified tidak pernah disimpan."""
+    claim = "Klaim uji cache verdict tentang vitamin C"
+    original_search, original_llm = corpus.search, rag._call_llm
+    original_wiki = rag.try_wikipedia
+    calls = {"llm": 0}
+
+    def fact_llm(prompt):
+        calls["llm"] += 1
+        if "Tentukan arah setiap bukti" in prompt:
+            return json.dumps({"evidence": [{"index": 1, "stance": "support"}]})
+        if "Buat kueri pencarian" in prompt:
+            return json.dumps({"keywords": "vitamin c daya tahan"})
+        if "Pecah klaim" in prompt:
+            return json.dumps({"claims": []})
+        return json.dumps({"status": "fact", "confidence": 90, "reasoning": "uji", "citations": [1]})
+
+    def dead_search(*args, **kwargs):
+        raise RuntimeError("retrieval seharusnya tidak dipanggil")
+
+    def dead_llm(prompt):
+        raise RuntimeError("LLM seharusnya tidak dipanggil")
+
+    # Cukup tiga bukti tier-1 agar ensiklopedia tidak dipanggil dan urutan stabil
+    tier1_refs = [
+        _reference(f"https://sumber{i}.id/cekfakta", f"Cek fakta {i}", "Korpus Cek Fakta", "vitamin c daya tahan")
+        for i in range(1, 4)
+    ]
+    tier1_refs[0]["url"] = "https://cek.id/cekfakta/uji"
+    tier1_refs[1]["url"] = "https://tempo.co/cekfakta/uji"
+    tier1_refs[2]["url"] = "https://kompas.com/cekfakta/uji"
+
+    traces_before = len(store.trace_recent(limit=10000))
+    rag.try_wikipedia = lambda query: []
+    corpus.search = lambda query, k=3, **kwargs: [dict(ref) for ref in tier1_refs]
+    rag._call_llm = fact_llm
+    try:
+        first = asyncio.run(rag.analyze_hoax(claim))
+        stored = store.cache_get(rag.VERDICT_CACHE_NS, store.fingerprint(claim))
+        # Panggilan kedua memakai teks yang sama (beda spasi/huruf besar)
+        corpus.search, rag._call_llm = dead_search, dead_llm
+        second = asyncio.run(rag.analyze_hoax(f"  {claim.upper()}  "))
+    finally:
+        corpus.search, rag._call_llm = original_search, original_llm
+        rag.try_wikipedia = original_wiki
+
+    traces_after = len(store.trace_recent(limit=10000))
+    check("verdict terverifikasi masuk cache", stored is not None, stored)
+    check("cache hit memakai verdict sebelumnya", second["status"] == first["status"] == "fact", second["status"])
+    check("cache hit tanpa memanggil LLM dan retrieval", second["trace"].get("cache") == "hit", second["trace"])
+    check("cache hit mencatat riwayat", traces_after - traces_before == 2, traces_after - traces_before)
+    check("TTL verdict tetap pendek", 0 < rag.VERDICT_TTL <= 3600, rag.VERDICT_TTL)
+
+    no_evidence = "Klaim uji cache tanpa bukti terverifikasi sama sekali"
+    rag.try_wikipedia = lambda query: []
+    corpus.search = lambda query, k=3, **kwargs: []
+    rag._call_llm = fact_llm
+    try:
+        empty = asyncio.run(rag.analyze_hoax(no_evidence))
+    finally:
+        corpus.search, rag._call_llm = original_search, original_llm
+        rag.try_wikipedia = original_wiki
+    check("verdict tanpa bukti menjadi unverified", empty["status"] == "unverified", empty["status"])
+    check(
+        "verdict unverified tidak disimpan",
+        store.cache_get(rag.VERDICT_CACHE_NS, store.fingerprint(no_evidence)) is None,
+    )
 
 
 def main() -> int:
@@ -625,8 +871,13 @@ def main() -> int:
     test_web_evidence()
     test_best_passage()
     test_prompt_guard()
+    test_conformance_metric()
     test_retrieval_metrics()
     test_fact_reference_remap()
+    test_citation_count_invariance()
+    test_tier1_survives_reference_limit()
+    test_directed_verification()
+    test_verdict_cache()
 
     print(f"\n{CHECKS - len(FAILURES)}/{CHECKS} pemeriksaan lulus")
     if FAILURES:

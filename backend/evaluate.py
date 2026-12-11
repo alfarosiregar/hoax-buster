@@ -37,6 +37,13 @@ def normalize(status: str) -> str:
     return status if status in LABELS else "unverified"
 
 
+def is_conformant(predicted: str, support: int, refute: int, contradicted: bool) -> bool:
+    """Verdict searah bukti: "hoax" perlu bantahan, status lain perlu penopang."""
+    if contradicted or predicted not in LABELS:
+        return False
+    return (refute if predicted == "hoax" else support) > 0
+
+
 def retrieval_metrics(rows: list) -> dict:
     """Hit-rate@k dan MRR dari posisi dokumen relevan pertama."""
     total = max(len(rows), 1)
@@ -68,23 +75,35 @@ async def run(claims: list, delay: float = 1.5) -> dict:
         if index and delay:
             await asyncio.sleep(delay)
         started = time.time()
-        result = await analyze_hoax(item["claim"])
+        # Evaluasi wajib menjalankan pipeline penuh agar hasil lama tidak menutupi regresi
+        result = await analyze_hoax(item["claim"], use_cache=False)
+        trace = result.get("trace") or {}
+        predicted = normalize(result.get("status", ""))
+        support = int(trace.get("citations_support") or 0)
+        refute = int(trace.get("citations_refute") or 0)
+        conformant = is_conformant(predicted, support, refute, bool(trace.get("contradicted")))
         rows.append(
             {
                 "claim": item["claim"],
                 "expected": item["label"],
-                "predicted": normalize(result.get("status", "")),
+                "predicted": predicted,
                 "confidence": result.get("confidence", 0),
                 "confidence_raw": result.get("confidence_raw", result.get("confidence", 0)),
                 "citations": len(result.get("citations") or []),
                 "verified": bool(result.get("verified")),
-                "tier1": bool((result.get("trace") or {}).get("tier1_cited")),
+                "tier1": bool(trace.get("tier1_cited")),
+                "evidence_level": result.get("evidence_level", "none"),
+                "support": support,
+                "refute": refute,
+                "contradicted": bool(trace.get("contradicted")),
+                "conformant": bool(conformant),
                 "seconds": round(time.time() - started, 2),
             }
         )
         print(
             f"{rows[-1]['expected']:8} -> {rows[-1]['predicted']:10} "
             f"conf={rows[-1]['confidence']:3} sitasi={rows[-1]['citations']} "
+            f"bukti={rows[-1]['evidence_level']:12} arah={'OK' if conformant else 'X '} "
             f"{rows[-1]['seconds']:5.1f}s | {item['claim'][:60]}"
         )
 
@@ -106,6 +125,12 @@ async def run(claims: list, delay: float = 1.5) -> dict:
             sum(1 for row in labeled if row["citations"] > 0) / max(len(labeled), 1), 3
         ),
         "tier1_rate": round(sum(1 for row in rows if row["tier1"]) / max(len(rows), 1), 3),
+        # Conformance: verdict berstatus yang benar-benar searah dengan arah buktinya
+        "conformance": round(sum(1 for row in labeled if row["conformant"]) / max(len(labeled), 1), 3),
+        "evidence_levels": {
+            level: sum(1 for row in rows if row["evidence_level"] == level)
+            for level in ("fact_checker", "web", "none")
+        },
         "mean_confidence": round(
             statistics.mean([row["confidence_raw"] for row in rows]), 1
         ) if rows else 0,

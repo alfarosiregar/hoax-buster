@@ -74,7 +74,7 @@ export default function HistoryDetailScreen() {
       case 'fact':
         return { label: 'Fakta', color: theme.colors.success, bgColor: theme.colors.successLight, icon: 'checkmark-circle' as const };
       case 'partial':
-        return { label: 'Keliru', color: theme.colors.warning, bgColor: theme.colors.warningLight, icon: 'alert-circle' as const };
+        return { label: 'Sebagian Benar', color: theme.colors.warning, bgColor: theme.colors.warningLight, icon: 'alert-circle' as const };
       case 'unverified':
         return { label: 'Belum Terverifikasi', color: theme.colors.textMuted, bgColor: '#F3F4F6', icon: 'help-circle' as const };
       default:

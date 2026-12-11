@@ -753,7 +753,7 @@ export default function HomeScreen() {
                     styles.statusBadgeText,
                     { fontFamily: theme.typography.fontFamilySemiBold, color: item.status === 'hoax' ? theme.colors.danger : item.status === 'fact' ? theme.colors.success : theme.colors.warning },
                   ]}>
-                    {item.status === 'hoax' ? 'Hoaks' : item.status === 'fact' ? 'Fakta' : 'Keliru'}
+                    {item.status === 'hoax' ? 'Hoaks' : item.status === 'fact' ? 'Fakta' : item.status === 'partial' ? 'Sebagian Benar' : 'Belum Terverifikasi'}
                   </Text>
                 </View>
               </TouchableOpacity>

@@ -70,7 +70,7 @@ export default function HowItWorksScreen() {
             <View style={styles.stepContent}>
               <Text style={[styles.stepTitle, { fontFamily: theme.typography.fontFamilyBold }]}>Penyimpulan</Text>
               <Text style={[styles.stepDesc, { fontFamily: theme.typography.fontFamily }]}>
-                AI merangkum (Generation) hasil analisis secara akurat, lalu menyajikan kesimpulan apakah berita tersebut Fakta, Hoaks, atau Keliru.
+                AI merangkum (Generation) hasil analisis secara akurat, lalu menyajikan kesimpulan apakah berita tersebut Fakta, Hoaks, Sebagian Benar, atau Belum Terverifikasi.
               </Text>
             </View>
           </View>
