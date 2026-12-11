@@ -14,7 +14,15 @@ export interface HistoryItem {
   summary?: string;
   referenceUrl?: string;
   referenceTitle?: string;
-  references?: { url: string; title: string; source_api?: string; passage?: string }[];
+  references?: {
+    url: string;
+    title: string;
+    source_api?: string;
+    passage?: string;
+    // Arah bukti dari backend; kosong pada riwayat lama
+    stance?: 'support' | 'refute';
+  }[];
+  evidenceLevel?: 'fact_checker' | 'web' | 'none';
   originalText?: string;
   source?: 'komdigi' | 'user' | 'ai';
 }

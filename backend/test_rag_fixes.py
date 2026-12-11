@@ -832,6 +832,11 @@ def test_verdict_cache():
 
     traces_after = len(store.trace_recent(limit=10000))
     check("verdict terverifikasi masuk cache", stored is not None, stored)
+    check(
+        "cache verdict tidak menyimpan isi bukti panjang",
+        stored is not None and all("content" not in ref for ref in stored.get("references") or []),
+        (stored or {}).get("references"),
+    )
     check("cache hit memakai verdict sebelumnya", second["status"] == first["status"] == "fact", second["status"])
     check("cache hit tanpa memanggil LLM dan retrieval", second["trace"].get("cache") == "hit", second["trace"])
     check("cache hit mencatat riwayat", traces_after - traces_before == 2, traces_after - traces_before)
@@ -851,6 +856,48 @@ def test_verdict_cache():
         "verdict unverified tidak disimpan",
         store.cache_get(rag.VERDICT_CACHE_NS, store.fingerprint(no_evidence)) is None,
     )
+
+
+def test_blocked_url():
+    """URL internal ditolak sebelum ada panggilan jaringan atau LLM."""
+    result = asyncio.run(rag.analyze_hoax("http://127.0.0.1/admin"))
+    check("URL internal berstatus unverified", result["status"] == "unverified", result["status"])
+    check(
+        "URL internal tidak menghasilkan level bukti",
+        result.get("evidence_level") == "none",
+        result.get("evidence_level"),
+    )
+    check("URL internal tercatat di trace", result["trace"].get("url_blocked") is True, result["trace"])
+
+
+def test_api_endpoint():
+    """Bentuk respons /analyze memuat evidence_level dan arah bukti."""
+    from fastapi.testclient import TestClient
+
+    import main
+
+    original_search, original_llm = corpus.search, rag._call_llm
+    original_wiki = rag.try_wikipedia
+    corpus.search = lambda query, k=3, **kwargs: [dict(FAKE_REFERENCE)]
+    rag._call_llm = _fake_llm_factory({})
+    rag.try_wikipedia = lambda query: []
+    try:
+        response = TestClient(main.app).post(
+            "/analyze", json={"text": "Klaim uji endpoint API tentang chip 5G di vaksin"}
+        )
+        payload = response.json()
+    finally:
+        corpus.search, rag._call_llm = original_search, original_llm
+        rag.try_wikipedia = original_wiki
+
+    check("endpoint /analyze membalas 200", response.status_code == 200, response.status_code)
+    check("respons endpoint membawa evidence_level", "evidence_level" in payload, list(payload))
+    check(
+        "respons endpoint membawa arah bukti pada sitasi",
+        bool(payload.get("citation_passages")) and "stance" in payload["citation_passages"][0],
+        payload.get("citation_passages"),
+    )
+    check("respons endpoint berstatus hoax", payload.get("status") == "hoax", payload.get("status"))
 
 
 def main() -> int:
@@ -877,6 +924,8 @@ def main() -> int:
     test_citation_count_invariance()
     test_tier1_survives_reference_limit()
     test_directed_verification()
+    test_blocked_url()
+    test_api_endpoint()
     test_verdict_cache()
 
     print(f"\n{CHECKS - len(FAILURES)}/{CHECKS} pemeriksaan lulus")

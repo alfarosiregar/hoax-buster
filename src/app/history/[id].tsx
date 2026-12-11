@@ -148,6 +148,26 @@ export default function HistoryDetailScreen() {
             <Text style={[styles.confidenceText, { fontFamily: theme.typography.fontFamily }]}>
               Tingkat Kepercayaan AI: <Text style={{ fontFamily: theme.typography.fontFamilyBold }}>{item.confidence}%</Text>
             </Text>
+            {item.evidenceLevel && item.evidenceLevel !== 'none' && (
+              <View style={[styles.evidenceBadge, { backgroundColor: item.evidenceLevel === 'fact_checker' ? '#DBEAFE' : '#F3F4F6' }]}>
+                <Ionicons
+                  name={item.evidenceLevel === 'fact_checker' ? 'shield-checkmark' : 'globe-outline'}
+                  size={14}
+                  color={item.evidenceLevel === 'fact_checker' ? '#1D4ED8' : '#4B5563'}
+                />
+                <Text
+                  style={[
+                    styles.evidenceText,
+                    {
+                      fontFamily: theme.typography.fontFamilySemiBold,
+                      color: item.evidenceLevel === 'fact_checker' ? '#1D4ED8' : '#4B5563',
+                    },
+                  ]}
+                >
+                  {item.evidenceLevel === 'fact_checker' ? 'Bukti: pemeriksa fakta' : 'Bukti: artikel web'}
+                </Text>
+              </View>
+            )}
           </View>
         </FadeInView>
 
@@ -231,13 +251,30 @@ export default function HistoryDetailScreen() {
                           <Text style={[styles.linkUrl, { fontFamily: theme.typography.fontFamily, flex: 1, marginRight: 8 }]} numberOfLines={1}>
                             {ref.url}
                           </Text>
-                          {ref.source_api && (
-                            <View style={{ backgroundColor: '#DBEAFE', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
-                              <Text style={{ fontSize: 9, color: '#1D4ED8', fontFamily: theme.typography.fontFamilyBold, textTransform: 'uppercase' }}>
-                                {ref.source_api.includes('Tavily') ? 'Travily' : ref.source_api.includes('Google') ? 'GFC' : 'WEB'}
-                              </Text>
-                            </View>
-                          )}
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                            {ref.stance && (
+                              <View style={[styles.stanceBadge, { backgroundColor: ref.stance === 'refute' ? '#FEF3C7' : '#DCFCE7' }]}>
+                                <Text
+                                  style={[
+                                    styles.stanceText,
+                                    {
+                                      fontFamily: theme.typography.fontFamilyBold,
+                                      color: ref.stance === 'refute' ? '#B45309' : '#15803D',
+                                    },
+                                  ]}
+                                >
+                                  {ref.stance === 'refute' ? 'Membantah' : 'Mendukung'}
+                                </Text>
+                              </View>
+                            )}
+                            {ref.source_api && (
+                              <View style={{ backgroundColor: '#DBEAFE', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
+                                <Text style={{ fontSize: 9, color: '#1D4ED8', fontFamily: theme.typography.fontFamilyBold, textTransform: 'uppercase' }}>
+                                  {ref.source_api.includes('Tavily') ? 'Travily' : ref.source_api.includes('Google') ? 'GFC' : 'WEB'}
+                                </Text>
+                              </View>
+                            )}
+                          </View>
                         </View>
                       </View>
                       <Ionicons name="open-outline" size={18} color="#9CA3AF" />
@@ -403,6 +440,26 @@ const styles = StyleSheet.create({
   confidenceText: {
     fontSize: 14,
     color: '#4B5563',
+  },
+  evidenceBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  evidenceText: {
+    fontSize: 11,
+  },
+  stanceBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  stanceText: {
+    fontSize: 9,
   },
   card: {
     backgroundColor: '#FFFFFF',

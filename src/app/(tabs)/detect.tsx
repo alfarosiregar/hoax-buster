@@ -93,15 +93,24 @@ export default function DetectScreen() {
 
       const result = await response.json();
 
-      // Pasangkan potongan bukti dari server ke referensi yang ditampilkan
+      // Pasangkan potongan bukti dan arah bukti dari server ke referensi yang ditampilkan
       const citationPassages: Record<string, string> = {};
+      const citationStances: Record<string, 'support' | 'refute'> = {};
       if (Array.isArray(result.citation_passages)) {
         result.citation_passages.forEach((entry: any) => {
           if (entry?.url && entry?.passage) {
             citationPassages[entry.url] = entry.passage;
           }
+          if (entry?.url && (entry.stance === 'support' || entry.stance === 'refute')) {
+            citationStances[entry.url] = entry.stance;
+          }
         });
       }
+      // Level bukti hanya dikirim bila backend menyediakannya
+      const evidenceLevel: 'fact_checker' | 'web' | 'none' | undefined =
+        result.evidence_level === 'fact_checker' || result.evidence_level === 'web' || result.evidence_level === 'none'
+          ? result.evidence_level
+          : undefined;
 
       await addHistory({
         title: !!autoPrompt && result.title ? result.title : (textToAnalyze.substring(0, 60) + (textToAnalyze.length > 60 ? '...' : '')),
@@ -115,8 +124,10 @@ export default function DetectScreen() {
           ? result.references.slice(0, 3).map((ref: any) => ({
               ...ref,
               passage: citationPassages[ref.url] || ref.passage || '',
+              stance: citationStances[ref.url],
             }))
           : [],
+        evidenceLevel,
         referenceUrl: result.referenceUrl || '',
         referenceTitle: result.referenceTitle || '',
         source: 'ai',

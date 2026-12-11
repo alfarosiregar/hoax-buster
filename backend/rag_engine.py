@@ -824,6 +824,16 @@ def parse_llm_json(raw_content: str) -> dict:
         raise
 
 
+def _cacheable(result: dict) -> dict:
+    """Ringkas verdict sebelum masuk cache: buang isi bukti yang panjang."""
+    slim = {**result}
+    slim["references"] = [
+        {key: value for key, value in ref.items() if key not in ("content", "embedding")}
+        for ref in result.get("references") or []
+    ]
+    return slim
+
+
 def _validate_citations(result: dict, references: list) -> list:
     """Sisakan hanya nomor sitasi yang benar-benar menunjuk bukti."""
     valid = []
@@ -1052,7 +1062,7 @@ async def analyze_hoax(text: str, is_category: bool = False, use_cache: bool = T
 
         # Simpan hanya verdict yang benar-benar terverifikasi
         if cache_key and result["verified"] and result["status"] in VERDICT_STATUSES:
-            cache_set(VERDICT_CACHE_NS, cache_key, result, ttl_seconds=VERDICT_TTL)
+            cache_set(VERDICT_CACHE_NS, cache_key, _cacheable(result), ttl_seconds=VERDICT_TTL)
 
         trace_save(claim, result["status"], result["confidence"], result["trace"])
         return result
